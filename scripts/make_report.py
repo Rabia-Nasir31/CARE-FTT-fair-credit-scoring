@@ -43,8 +43,13 @@ ABLATION = ["FT-Transformer", "FT-T + EO reg", "FT-T + CF-consistency only", "FT
             "FT-T + Recourse-parity only", CFFTT, "CARE w/o EO", "CARE w/o CF", "CARE + Attn-CF", OURS]
 
 
-def load_art(ds, seed=0):
+def load_art(ds, seed=None):
     """Merge the artifact files of one seed (main run + runs added later with --tag)."""
+    if seed is None:  # lowest seed that has artifacts
+        import re
+        seeds = sorted({int(re.search(r"seed(\d+)", f).group(1))
+                        for f in glob.glob(os.path.join(RES, ds, "artifacts_seed*.pkl"))})
+        seed = seeds[0]
     art = {}
     for f in sorted(glob.glob(os.path.join(RES, ds, f"artifacts_seed{seed}*.pkl"))):
         a = pickle.load(open(f, "rb"))
@@ -59,6 +64,8 @@ def load_art(ds, seed=0):
 def read_csvs(pattern):
     df = pd.concat([pd.read_csv(f) for f in sorted(glob.glob(pattern))])
     df["model"] = df["model"].replace(RENAME)
+    if "cost_unpriv" in df.columns:  # older runs did not store the signed gap
+        df["recourse_gap_signed"] = df["cost_unpriv"] - df["cost_priv"]
     return df.drop_duplicates(subset=[c for c in ("model", "seed", "constrained") if c in df.columns], keep="last")
 METRICS = [("auc", "AUC ↑"), ("acc", "Acc ↑"), ("bal_acc", "Bal.Acc ↑"), ("f1", "F1 ↑"), ("ece", "ECE ↓"),
            ("dp_diff", "ΔDP ↓"), ("di_ratio", "DI ratio ↑"), ("eo_diff", "ΔEO ↓"), ("eop_diff", "ΔEOpp ↓"),
@@ -204,7 +211,7 @@ def fig_tradeoff(ds, raw):
         if m.startswith("CARE w/o") or m == "CARE + Attn-CF":
             continue
         ax.scatter(mean.loc[m, "eo_diff"], mean.loc[m, "auc"], s=40, color=NEUTRAL, edgecolor="white", lw=1, zorder=3)
-        ax.annotate(m, (mean.loc[m, "eo_diff"], mean.loc[m, "auc"]), fontsize=7, color=INK2,
+        ax.annotate(m, (mean.loc[m, "eo_diff"], mean.loc[m, "auc"]), fontsize=6, color=INK2, alpha=0.8,
                     xytext=(4, 2), textcoords="offset points")
     if files:
         t = pd.concat([pd.read_csv(f) for f in files])
@@ -215,7 +222,7 @@ def fig_tradeoff(ds, raw):
                 extra = raw[(raw.model == mname) & raw.seed.isin(seeds)].assign(lam=lam)
                 t = pd.concat([t, extra[[c for c in t.columns if c in extra.columns]]])
         t = t.groupby("lam").mean(numeric_only=True).reset_index().sort_values("lam")
-        ax.plot(t.eo_diff, t.auc, color=C[1], lw=2, marker="o", ms=7, mec="white", mew=1.5, zorder=4,
+        ax.plot(t.eo_diff, t.auc, color=C[1], lw=1, ls=":", marker="o", ms=7, mec="white", mew=1.5, zorder=4,
                 label=f"CF-FTT (EO+CF), λ sweep ({len(files) and pd.concat([pd.read_csv(f) for f in files]).seed.nunique()} seeds)")
         for _, r in t.iterrows():
             ax.annotate(f"λ={r.lam:g}", (r.eo_diff, r.auc), fontsize=7, color=INK, xytext=(4, -10),
@@ -262,7 +269,7 @@ def fig_recourse(ds, rec):
         for i, v in enumerate(freq.values):
             ax.text(v + 0.005, i, f"{v:.0%}", va="center", fontsize=8, color=INK)
         ax.set_xlabel("Share of counterfactuals that change the feature")
-        ax.set_title(f"{ds.capitalize()}: what rejected applicants are told to change\n(CF-FTT, seed 0; immutable features never change)")
+        ax.set_title(f"{ds.capitalize()}: what rejected applicants are told to change\n(CARE-FTT, seed 0; immutable features never change)")
         ax.grid(axis="y", visible=False)
         save(fig, f"{ds}_recourse_features.png")
     # cost by group
@@ -348,7 +355,7 @@ def cf_examples(ds):
     art = load_art(ds)
     ex = art.get("cf", {}).get(OURS, {}).get("examples", [])
     with open(os.path.join(RES, ds, "counterfactual_examples.md"), "w") as f:
-        f.write(f"# {ds}: actionable counterfactuals from CF-FTT (test set, seed 0)\n\n")
+        f.write(f"# {ds}: actionable counterfactuals from CARE-FTT (test set, seed 0)\n\n")
         f.write("| Applicant (row id) | P(approve) | Minimal actionable change that flips the decision |\n|---|---|---|\n")
         for rid, p, lines in ex:
             f.write(f"| {rid} | {p:.2f} | {'; '.join(lines) if lines else '(no valid recourse found)'} |\n")
@@ -382,7 +389,7 @@ def basepaper():
     tab = pd.DataFrame(rows).fillna("–")
     rr = read_csvs(os.path.join(RES, "basepaper", "recourse_raw*.csv"))
     rg = rr.groupby("model")
-    rtab = pd.DataFrame([{"Recourse generator": f"gradient CF on {m} (ours)",
+    rtab = pd.DataFrame([{"Recourse generator": f"gradient CF on {m} (this repo)",
                           "Feasible recourse rate": fmt(rg.validity.mean()[m], rg.validity.std()[m]),
                           "Mean cost": fmt(rg.cost_mean.mean()[m], rg.cost_mean.std()[m]),
                           "#features changed": fmt(rg.sparsity_mean_features_changed.mean()[m],
@@ -550,7 +557,7 @@ def capability_matrix():
         [0, 0, 0, 0, 1, 1, 0, 0, 0],
         [0, 0, 1, 0, 0, 0, 0, 0, 0],
         [1, 1, 1, 1, 1, 1, 1, 1, 1]])
-    fig, ax = plt.subplots(figsize=(11, 3.6))
+    fig, ax = plt.subplots(figsize=(14, 3.9))
     from matplotlib.colors import ListedColormap
     ax.imshow(M, cmap=ListedColormap(["#f2f2f2", C[0]]), aspect="auto")
     for i in range(M.shape[0]):
@@ -558,9 +565,10 @@ def capability_matrix():
             ax.text(j, i, "✓" if M[i, j] else "–", ha="center", va="center", fontsize=12,
                     color="white" if M[i, j] else INK2)
     ax.set_xticks(range(len(caps)), caps, fontsize=8)
+    ax.xaxis.tick_top()
     ax.set_yticks(range(len(works)), works, fontsize=8)
     ax.grid(False)
-    ax.set_title("What each work covers (from the papers' abstracts; ✓ = addressed)", fontweight="bold")
+    ax.set_xlabel("What each work covers (from the papers' abstracts; ✓ = addressed)", fontweight="bold")
     for sp in ax.spines.values():
         sp.set_visible(False)
     save(fig, "positioning_vs_base_papers.png")

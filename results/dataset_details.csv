@@ -1,0 +1,3 @@
+dataset,file_size_MB,rows,features,numerical,categorical,one_hot_width,favourable_rate,protected_attr,privileged_group,n_privileged,n_unprivileged,fav_rate_privileged,fav_rate_unprivileged,train/val/test,immutable_features
+german,0.076,1000,21,7,14,63,0.7,sex,male,690,310,0.723,0.648,700/150/150,"sex, marital_status, age, foreign_worker, num_dependents, credit_history, residence_since, job, employment"
+adult,5.033,48842,12,5,7,91,0.239,sex,Male,32650,16192,0.304,0.109,34188/7327/7327,"age, sex, race, native_country, marital_status, relationship"
