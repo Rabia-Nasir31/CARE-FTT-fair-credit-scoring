@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+data/raw/
+results/**/artifacts_seed*.pkl
+.ipynb_checkpoints/
+catboost_info/

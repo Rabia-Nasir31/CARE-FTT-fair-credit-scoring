@@ -1,0 +1,12 @@
+torch>=2.2
+numpy>=1.26
+pandas>=2.1
+scikit-learn>=1.4
+xgboost>=2.0
+lightgbm>=4.0
+catboost>=1.2
+pytorch-tabnet>=4.1
+tabm>=0.0.3
+fairlearn>=0.10
+matplotlib>=3.8
+xlrd>=2.0          # only for the optional Taiwan dataset (.xls)
